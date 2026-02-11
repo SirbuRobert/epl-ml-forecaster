@@ -121,16 +121,3 @@ The prediction engine uses a **Random Forest Classifier** approach. Key features
 *   **xG Differential**: Difference in expected goals created vs. conceded.
 *   **Team Tiers**: Categorical ranking of team strength (1-4).
 *   **Home Advantage**: Encoded as a feature in the training set.
-
----
-
-## 🔮 Future Improvements
-
-*   [ ] Integration of Player-level statistics (injuries, key player rating).
-*   [ ] Deployment of a scheduled CRON job for automated weekly scraping.
-*   [ ] Comparison with betting odds to find "Value Bets".
-
----
-
-**Author**: Sirbu
-**Contact**: [Your Email / LinkedIn]
