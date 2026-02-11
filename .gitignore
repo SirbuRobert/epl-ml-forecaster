@@ -1,0 +1,27 @@
+# Environments
+venv/
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Database (remote in production, local excluded)
+*.sqlite3
+.ipynb_checkpoints/
+postgres_data/
+
+# Logs
+*.log
+geckodriver.log
+
+# IDEs
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db

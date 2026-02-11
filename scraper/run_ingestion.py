@@ -1,0 +1,92 @@
+import os
+import django
+import sys
+from datetime import datetime
+import re
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(BASE_DIR)
+sys.path.append(os.path.join(BASE_DIR, 'scraper', 'fotmob'))
+
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
+django.setup()
+
+from api.models import Team, Match
+from scraper.fotmob.scraper import FotMobScraper
+
+def clean_stat(val):
+    """Converts '54%' to 54.0 or '1.24' to 1.24"""
+    if isinstance(val, str):
+        val = val.replace('%', '')
+    try:
+        return float(val)
+    except:
+        return 0.0
+
+def run():
+    season = "2025-2026"
+    bot = FotMobScraper()
+    
+    try:
+        # Collect rounds
+        for round_num in range(1, 39):
+            print(f"\n🚀 Starting collection: {season}, Round {round_num}")
+            
+            results = bot.get_matches_with_stats(season, round_num)
+            
+            if not results:
+                print(f"Skipping round {round_num} - no data.")
+                continue
+
+            print(f"Extracted {len(results)} rows. Processing round {round_num}...")
+
+            for i in range(0, len(results), 2):
+                try:
+                    home_row = results[i]
+                    away_row = results[i+1]
+                    
+                    h_name = home_row.get('Team') or home_row.get('home')
+                    a_name = away_row.get('Team') or away_row.get('away')
+                    
+                    # Parse score
+                    score_raw = str(home_row.get('Score') or home_row.get('score', '0-0'))
+                    parts = re.findall(r'\d+', score_raw)
+                    h_score = int(parts[0]) if len(parts) >= 1 else 0
+                    a_score = int(parts[1]) if len(parts) >= 2 else 0
+
+                    # Extract match ID from URL (#4506263)
+                    m_url = home_row.get('url') or home_row.get('Url')
+                    match_id = int(m_url.split('#')[-1]) if '#' in m_url else int(m_url.split('/')[-2])
+
+                    match_obj, created = Match.objects.update_or_create(
+                        fotmob_id=match_id,
+                        defaults={
+                            'date': datetime.now(),
+                            'home_team': Team.objects.get_or_create(name=h_name)[0],
+                            'away_team': Team.objects.get_or_create(name=a_name)[0],
+                            'home_score': h_score,
+                            'away_score': a_score,
+                            'home_xg': clean_stat(home_row.get('Expected goals (xG)', 0)),
+                            'away_xg': clean_stat(away_row.get('Expected goals (xG)', 0)),
+                            'home_possession': clean_stat(home_row.get('Ball possession', 50)),
+                            'away_possession': clean_stat(away_row.get('Ball possession', 50)),
+                            'home_shots': int(clean_stat(home_row.get('Total shots', 0))),
+                            'away_shots': int(clean_stat(away_row.get('Total shots', 0))),
+                            'home_shots_on_target': int(clean_stat(home_row.get('Shots on target', 0))),
+                            'away_shots_on_target': int(clean_stat(away_row.get('Shots on target', 0))),
+                            'status': home_row.get('Status') or home_row.get('status', 'FT')
+                        }
+                    )
+                    print(f"[{'Created' if created else 'Updated'}] {h_name} {h_score}-{a_score} {a_name}")
+
+                except Exception as e:
+                    print(f"Error processing match at index {i}: {e}")
+
+    except Exception as e:
+        print(f"General error: {e}")
+    finally:
+        print("Closing scraper...")
+        bot.close()
+
+if __name__ == "__main__":
+    run()
