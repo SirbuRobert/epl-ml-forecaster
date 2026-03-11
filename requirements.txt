@@ -92,7 +92,6 @@ PySocks==1.7.1
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.1
 python-json-logger==4.0.0
-pywinpty==3.0.3
 PyYAML==6.0.3
 pyzmq==27.1.0
 referencing==0.37.0
@@ -139,4 +138,3 @@ xgboost==3.2.0
 zipp==3.23.0
 
 gunicorn==23.0.0
-psycopg2-binary==2.9.9
