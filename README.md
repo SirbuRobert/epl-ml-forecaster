@@ -75,8 +75,8 @@ graph LR
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/yourusername/football-predictor.git
-cd football-predictor
+git clone https://github.com/SirbuRobert/epl-ml-forecaster.git
+cd epl-ml-forecaster
 ```
 
 ### 2. Create Virtual Environment
