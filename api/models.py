@@ -16,12 +16,12 @@ class Match(models.Model):
     home_team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='home_matches')
     away_team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='away_matches')
     
-    # Final Score (ML Target)
+    # Final Score (Machine Learning Target Variable)
     home_score = models.IntegerField()
     away_score = models.IntegerField()
     
-    # Match Stats (Features)
-    # Using FloatField for xG as it has decimals (e.g. 1.54)
+    # Match Statistics (Predictive Features)
+    # Represents Expected Goals (xG) metrics
     home_xg = models.FloatField(null=True, blank=True)
     away_xg = models.FloatField(null=True, blank=True)
     

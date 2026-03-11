@@ -7,7 +7,7 @@ from api.models import Match, Team
 
 class FootballPredictor:
     def __init__(self):
-        # Încărcăm modelul doar o dată, la inițializare
+        """Initialize the predictor by loading the robust serialized AI model."""
         model_path = os.path.join(settings.BASE_DIR, 'api', 'ml', 'football_model_final.pkl')
         try:
             self.model = joblib.load(model_path)
@@ -16,11 +16,11 @@ class FootballPredictor:
             print(f"❌ Error loading ML model: {e}")
             self.model = None
 
-        # Lista de Tiers (hardcodată pentru viteză sau preluată din DB)
+        # Team strength tier mapping for feature engineering
         self.team_tiers = self._get_tier_mapping()
 
     def _get_tier_mapping(self):
-        # Aici punem logica ta de Tier List
+        """Retrieve dynamic or static tier mappings based on team performance."""
         current_standings = [
             "Arsenal", "Manchester City", "Aston Villa", "Manchester United", # Tier 1
             "Chelsea", "Liverpool", "Brentford", # Tier 2
@@ -38,16 +38,18 @@ class FootballPredictor:
         return tier_map
 
     def get_tier(self, team_name):
+        """Find the corresponding tier for a given team name."""
         for key, tier in self.team_tiers.items():
             if key in team_name or team_name in key:
                 return tier
-        return 3 # Default Tier
+        return 3  # Fallback to default tier
 
     def get_recent_stats(self, team_id, match_date):
         """
-        Calculează media pe ultimele 5 meciuri ANTERIOARE datei meciului.
+        Calculates the rolling average statistics for the last 5 matches 
+        prior to the specified match date.
         """
-        # Luăm ultimele 10 meciuri ca să avem de unde alege 5 terminate
+        # Fetch an extended buffer of matches to guarantee 5 completed fixtures
         matches = Match.objects.filter(
             date__lt=match_date,
             status='FT'
@@ -60,9 +62,9 @@ class FootballPredictor:
             away_team_id=team_id
         )
         
-        matches = matches.order_by('-date')[:10] # Luăm un buffer
+        matches = matches.order_by('-date')[:10]
         
-        # Procesăm statisticile
+        # Aggregate match statistics
         stats = []
         for m in matches:
             is_home = (m.home_team_id == team_id)
@@ -70,7 +72,7 @@ class FootballPredictor:
             goals = m.home_score if is_home else m.away_score
             opp_goals = m.away_score if is_home else m.home_score
             
-            # Puncte
+            # Assign points for match outcome
             if goals > opp_goals: pts = 3
             elif goals == opp_goals: pts = 1
             else: pts = 0
@@ -87,27 +89,31 @@ class FootballPredictor:
         df = pd.DataFrame(stats)
         
         if len(df) < 3:
-            return None # Nu avem destule date
+            return None  # Insufficient historical data
             
-        # Calculăm media pe primele 5 (cele mai recente)
+        # Compute mean over the 5 most recent matches
         return df.head(5).mean()
 
     def predict(self, home_team_obj, away_team_obj, match_date):
+        """
+        Execute prediction inference for a given fixture.
+        Returns match outcome probabilities and projected winner.
+        """
         if not self.model:
             return None
 
-        # 1. Calculăm Tiers
+        # 1. Evaluate Team Strength Tiers
         t_h = self.get_tier(home_team_obj.name)
         t_a = self.get_tier(away_team_obj.name)
 
-        # 2. Calculăm Rolling Stats
+        # 2. Compute Rolling Form Statistics
         stats_h = self.get_recent_stats(home_team_obj.id, match_date)
         stats_a = self.get_recent_stats(away_team_obj.id, match_date)
 
         if stats_h is None or stats_a is None:
-            return {"error": "Insufficient data"}
+            return {"error": "Insufficient historical data for feature extraction"}
 
-        # 3. Construim Input DataFrame
+        # 3. Construct Feature Vector DataFrame
         input_data = pd.DataFrame({
             'tier_h': [t_h],
             'tier_a': [t_a],
@@ -125,12 +131,12 @@ class FootballPredictor:
             'rolling_goals_a': [stats_a['goals']]
         })
 
-        # 4. Predicție
+        # 4. Generate Machine Learning Predictions
         probs = self.model.predict_proba(input_data)[0]
         prediction = self.model.predict(input_data)[0]
         
         return {
-            "prediction": int(prediction), # 0, 1 sau 2
+            "prediction": int(prediction),  # Encode result map (0=Draw, 1=Home, 2=Away)
             "probabilities": {
                 "home": round(probs[1] * 100, 1),
                 "draw": round(probs[0] * 100, 1),

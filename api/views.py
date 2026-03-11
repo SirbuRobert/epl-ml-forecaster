@@ -6,24 +6,24 @@ from django.utils import timezone
 from django.db.models import Q
 from django.shortcuts import render
 
-# --- 1. Initialize AI (Once) ---
+# Initialize global prediction engine (Singleton-like pattern for performance)
 predictor = FootballPredictor()
 
 @api_view(['GET'])
 def get_teams(request):
-    """ Returns list of all teams """
+    """ Fetch a robust list of all configured teams """
     teams = Team.objects.all().values('id', 'name')
     return Response(list(teams))
 
 @api_view(['GET'])
 def get_matches(request):
-    """ Returns last 50 finished matches """
+    """ Fetch the most recent 50 concluded matches for analysis """
     matches = Match.objects.filter(status='FT').order_by('-date')[:50]
     
-    # Build response manually (no complex Serializer for now)
+    # Construct structured response payload
     data = []
     for m in matches:
-        # Find team names (optimizable, but ok for start)
+        # Resolve team entities
         try:
             h_name = Team.objects.get(id=m.home_team_id).name
             a_name = Team.objects.get(id=m.away_team_id).name
@@ -39,14 +39,13 @@ def get_matches(request):
         })
     return Response(data)
 
-# --- 3. New Function (AI Prediction API) ---
-
 @api_view(['GET'])
 def predict_match(request, home_team, away_team):
     """
-    Example URL: /api/predict/Arsenal/Brentford
+    Expose Machine Learning prediction engine.
+    Example URL path: /api/predict/Arsenal/Brentford
     """
-    # Find teams
+    # Lookup designated teams
     h_team = Team.objects.filter(name__icontains=home_team).first()
     a_team = Team.objects.filter(name__icontains=away_team).first()
 
@@ -56,7 +55,7 @@ def predict_match(request, home_team, away_team):
             "details": f"Searched for '{home_team}' and '{away_team}'"
         }, status=404)
 
-    # Make prediction
+    # Perform advanced feature derivation and probability calculation
     result = predictor.predict(h_team, a_team, timezone.now())
 
     if not result:
@@ -67,5 +66,5 @@ def predict_match(request, home_team, away_team):
     return Response(result)
 
 def home(request):
-    """ Serves main HTML page """
+    """ Entrypoint interface serving the main SPA payload """
     return render(request, 'index.html')

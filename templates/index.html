@@ -252,8 +252,8 @@
     </div>
 
     <script>
-        // --- 1. CDN Links (Wikipedia) ---
-        // Key must be EXACTLY the name from your database
+        // Setup Media Strategy with CDN links
+        // Keys must perfectly match the database team entities
         const teamLogos = {
             "Arsenal": "https://upload.wikimedia.org/wikipedia/en/5/53/Arsenal_FC.svg",
             "Aston Villa": "https://upload.wikimedia.org/wikipedia/ro/1/15/Aston_Villa.svg",
@@ -281,7 +281,7 @@
             "Default": "https://upload.wikimedia.org/wikipedia/commons/d/d3/Soccerball.svg"
         };
 
-        // --- 2. Initialization ---
+        // Initializer
         async function loadTeams() {
             try {
                 const response = await fetch('/api/teams/');
@@ -298,8 +298,8 @@
                     awaySelect.add(new Option(team.name, team.name));
                 });
             } catch (error) {
-                console.error("Could not load teams from API:", error);
-                // Manual fallback if API is not working yet
+                console.error("Failed to fetch teams from API:", error);
+                // Implement fallback mechanism if API fails
                 Object.keys(teamLogos).forEach(name => {
                     if (name !== "Default") {
                         document.getElementById('homeTeam').add(new Option(name, name));
@@ -309,12 +309,12 @@
             }
         }
 
-        // Function to update logos when selecting from menu
+        // Dynamically update UI team logos based on user selection
         function updateLogos() {
             const hName = document.getElementById('homeTeam').value;
             const aName = document.getElementById('awayTeam').value;
 
-            // Look in dictionary or set default
+            // Resolve assets dynamically, falling back to default
             const hSrc = teamLogos[hName] || teamLogos["Default"];
             const aSrc = teamLogos[aName] || teamLogos["Default"];
 
@@ -322,7 +322,7 @@
             document.getElementById('imgAway').src = aSrc;
         }
 
-        // --- 3. Prediction (API Call) ---
+        // API Interface for AI Prediction Engine
         async function getPrediction() {
             const h = document.getElementById('homeTeam').value;
             const a = document.getElementById('awayTeam').value;
@@ -344,12 +344,12 @@
                 const data = await response.json();
                 if (data.error) throw new Error(data.error);
 
-                // Display
+                // Render visible components
                 resDiv.style.display = 'block';
 
-                // Winner Text
+                // Process predicted outcome
                 let winnerText = "Draw";
-                let color = "#6c757d"; // Gray
+                let color = "#6c757d"; // Gray state
                 if (data.prediction === 1) { winnerText = h; color = "#28a745"; }
                 if (data.prediction === 2) { winnerText = a; color = "#dc3545"; }
 
@@ -357,11 +357,11 @@
                 winnerEl.innerText = winnerText;
                 winnerEl.style.color = color;
 
-                // Confidence
+                // Compute and display AI confidence score
                 const maxProb = Math.max(data.probabilities.home, data.probabilities.draw, data.probabilities.away);
                 document.getElementById('confidence').innerText = `AI Confidence: ${maxProb}% (Form: ${data.context.form_h} vs ${data.context.form_a})`;
 
-                // Bar Chart
+                // Render dynamic probability distribution charts
                 document.getElementById('barHome').style.width = `${data.probabilities.home}%`;
                 document.getElementById('barDraw').style.width = `${data.probabilities.draw}%`;
                 document.getElementById('barAway').style.width = `${data.probabilities.away}%`;
@@ -378,7 +378,7 @@
             }
         }
 
-        // Start application
+        // Bootstrap application
         loadTeams();
     </script>
 </body>

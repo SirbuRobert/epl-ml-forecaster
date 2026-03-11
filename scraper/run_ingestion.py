@@ -15,7 +15,7 @@ from api.models import Team, Match
 from scraper.fotmob.scraper import FotMobScraper
 
 def clean_stat(val):
-    """Converts '54%' to 54.0 or '1.24' to 1.24"""
+    """Normalize statistical string inputs to floating-point representation."""
     if isinstance(val, str):
         val = val.replace('%', '')
     try:
@@ -28,9 +28,9 @@ def run():
     bot = FotMobScraper()
     
     try:
-        # Collect rounds
+        # Iterate over all fixtures in the season (38 rounds)
         for round_num in range(1, 39):
-            print(f"\n🚀 Starting collection: {season}, Round {round_num}")
+            print(f"\n🚀 Initiating data pipeline: {season}, Round {round_num}")
             
             results = bot.get_matches_with_stats(season, round_num)
             
@@ -48,13 +48,13 @@ def run():
                     h_name = home_row.get('Team') or home_row.get('home')
                     a_name = away_row.get('Team') or away_row.get('away')
                     
-                    # Parse score
+                    # Extract numeric score from string representations
                     score_raw = str(home_row.get('Score') or home_row.get('score', '0-0'))
                     parts = re.findall(r'\d+', score_raw)
                     h_score = int(parts[0]) if len(parts) >= 1 else 0
                     a_score = int(parts[1]) if len(parts) >= 2 else 0
 
-                    # Extract match ID from URL (#4506263)
+                    # Parse unique match identifier from FotMob URL
                     m_url = home_row.get('url') or home_row.get('Url')
                     match_id = int(m_url.split('#')[-1]) if '#' in m_url else int(m_url.split('/')[-2])
 

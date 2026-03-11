@@ -12,7 +12,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 import os
 from pathlib import Path
-import dj_database_url  # Importăm utilitarul
+import dj_database_url  # Database URL utility for environment variable parsing
 from dotenv import load_dotenv
 
 load_dotenv()
