@@ -2,7 +2,8 @@ from datetime import datetime, timezone
 
 from django.test import SimpleTestCase, TestCase
 
-from api.models import Team
+from api.ml.predictor import FootballPredictor
+from api.models import Match, Team
 from scraper.fotmob.utils.scraper_helpers import parse_match_date
 from scraper.run_ingestion import clean_stat, parse_score
 
@@ -129,3 +130,40 @@ class PredictEndpointTests(TestCase):
         # Then the API reports unprocessable input instead of a 200 with an error body
         self.assertEqual(response.status_code, 422)
         self.assertIn("Insufficient", response.json()["error"])
+
+
+class PointInTimeTierTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.teams = [Team.objects.create(name=f"Team {i}") for i in range(16)]
+        cls.predictor = FootballPredictor()
+
+    def play(self, fotmob_id, day, home, away, home_score, away_score):
+        Match.objects.create(
+            fotmob_id=fotmob_id, date=datetime(2025, 9, day, tzinfo=timezone.utc), status="FT",
+            home_team=home, away_team=away, home_score=home_score, away_score=away_score,
+        )
+
+    def test_tiers_only_use_matches_before_the_date(self):
+        # Given team 15 lost to everyone on 1 September and beat everyone on 20 September
+        for i, opponent in enumerate(self.teams[:15]):
+            self.play(100 + i, 1, self.teams[15], opponent, 0, 3)
+            self.play(200 + i, 20, opponent, self.teams[15], 0, 5)
+
+        # When tiers are computed before and after the later results
+        before = self.predictor.get_tiers(datetime(2025, 9, 10, tzinfo=timezone.utc))
+        after = self.predictor.get_tiers(datetime(2025, 9, 25, tzinfo=timezone.utc))
+
+        # Then the later results do not leak into the earlier table
+        self.assertEqual(before[self.teams[15].id], 4)
+        self.assertEqual(after[self.teams[15].id], 1)
+
+    def test_team_without_matches_this_season_gets_mid_table_tier(self):
+        # Given a finished match between two other teams
+        self.play(300, 1, self.teams[0], self.teams[1], 1, 0)
+
+        # When the tier of a team with no matches yet is requested
+        tiers = self.predictor.get_tiers(datetime(2025, 9, 10, tzinfo=timezone.utc))
+
+        # Then it falls back to tier 3
+        self.assertEqual(self.predictor.get_tier(tiers, self.teams[5].id), 3)
