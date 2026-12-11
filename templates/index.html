@@ -339,10 +339,8 @@
 
             try {
                 const response = await fetch(`/api/predict/${h}/${a}/`);
-                if (!response.ok) throw new Error("Server error");
-
                 const data = await response.json();
-                if (data.error) throw new Error(data.error);
+                if (!response.ok || data.error) throw new Error(data.error || "Server error");
 
                 // Render visible components
                 resDiv.style.display = 'block';

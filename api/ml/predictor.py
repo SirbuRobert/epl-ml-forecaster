@@ -5,6 +5,11 @@ import os
 from django.conf import settings
 from api.models import Match, Team
 
+
+class InsufficientDataError(Exception):
+    """Not enough finished matches to build the rolling features."""
+
+
 class FootballPredictor:
     def __init__(self):
         """Initialize the predictor by loading the robust serialized AI model."""
@@ -111,7 +116,7 @@ class FootballPredictor:
         stats_a = self.get_recent_stats(away_team_obj.id, match_date)
 
         if stats_h is None or stats_a is None:
-            return {"error": "Insufficient historical data for feature extraction"}
+            raise InsufficientDataError("Insufficient historical data for feature extraction")
 
         # 3. Construct Feature Vector DataFrame
         input_data = pd.DataFrame({

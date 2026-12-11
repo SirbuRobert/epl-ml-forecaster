@@ -1,8 +1,14 @@
 """Main FotMob scraper class - orchestrates match and stats scraping."""
 
+import logging
+
 from .utils import driver
 from . import match_scraper
 from . import stats_scraper
+
+logger = logging.getLogger(__name__)
+
+STATS_ATTEMPTS = 3
 
 
 class FotMobScraper:
@@ -130,18 +136,24 @@ class FotMobScraper:
             
             # Only scrape stats if match is finished
             if match['status'] in ['FT', 'HT']:
-                try:
-                    stats = self.get_match_stats(match['url'])
-                    
-                    # Flatten stats into rows
-                    for section, section_stats in stats.items():
-                        for stat_name, values in section_stats.items():
-                            # values[0] is Home, values[1] is Away
-                            home_row[stat_name] = values[0]
-                            away_row[stat_name] = values[1]
-                            
-                except Exception as e:
-                    print(f"Failed to get stats for {match['home']} vs {match['away']}: {e}")
+                stats = {}
+                for attempt in range(1, STATS_ATTEMPTS + 1):
+                    try:
+                        stats = self.get_match_stats(match['url'])
+                    except Exception as e:
+                        logger.warning("Stats attempt %d/%d failed for %s vs %s: %s", attempt, STATS_ATTEMPTS, match['home'], match['away'], e)
+                    if stats:
+                        break
+                if not stats:
+                    # Rows keep no stat keys, so ingestion stores NULL instead of fake values
+                    logger.error("No stats for %s vs %s (%s)", match['home'], match['away'], match['url'])
+
+                # Flatten stats into rows
+                for section, section_stats in stats.items():
+                    for stat_name, values in section_stats.items():
+                        # values[0] is Home, values[1] is Away
+                        home_row[stat_name] = values[0]
+                        away_row[stat_name] = values[1]
             
             results.append(home_row)
             results.append(away_row)

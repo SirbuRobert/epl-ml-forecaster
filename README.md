@@ -101,6 +101,8 @@ python manage.py runserver
 ```
 Visit `http://127.0.0.1:8000` to see the predictor in action.
 
+In production (`DEBUG=False`), run `python manage.py collectstatic --noinput` during the build so WhiteNoise can serve the admin's static files. Without `DATABASE_URL`, a local SQLite database is used.
+
 ---
 
 ## 📊 How to Run the Scraper

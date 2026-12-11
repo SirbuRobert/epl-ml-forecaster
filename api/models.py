@@ -16,9 +16,9 @@ class Match(models.Model):
     home_team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='home_matches')
     away_team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='away_matches')
     
-    # Final Score (Machine Learning Target Variable)
-    home_score = models.IntegerField()
-    away_score = models.IntegerField()
+    # Final Score (Machine Learning Target Variable); NULL until the match is finished
+    home_score = models.IntegerField(null=True, blank=True)
+    away_score = models.IntegerField(null=True, blank=True)
     
     # Match Statistics (Predictive Features)
     # Represents Expected Goals (xG) metrics
