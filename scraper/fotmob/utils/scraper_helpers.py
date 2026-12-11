@@ -1,6 +1,52 @@
 
 """Helper functions for scraper logic."""
 
+from datetime import datetime, timezone
+
+DATE_FORMATS_WITH_YEAR = ["%A, %B %d, %Y", "%a, %b %d, %Y", "%A, %d %B %Y", "%a, %d %b %Y", "%B %d, %Y", "%d %B %Y"]
+DATE_FORMATS_NO_YEAR = ["%A, %B %d", "%a, %b %d", "%A, %d %B", "%a, %d %b", "%B %d", "%d %B"]
+
+
+def parse_match_date(date_str, season):
+    """
+    Parse a FotMob date header into a timezone-aware (UTC) datetime.
+
+    Args:
+        date_str (str): Header text like "Saturday, August 16, 2025" or "Sat, Aug 16"
+        season (str): Season in format "YYYY-YYYY", used when the header has no year
+
+    Returns:
+        datetime or None: Aware datetime at midnight UTC, or None if unparseable
+    """
+    if not date_str or not isinstance(date_str, str):
+        return None
+    text = date_str.strip()
+
+    for fmt in DATE_FORMATS_WITH_YEAR:
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+
+    try:
+        start_year, end_year = (int(y) for y in season.split('-'))
+    except (AttributeError, ValueError):
+        return None
+
+    for fmt in DATE_FORMATS_NO_YEAR:
+        try:
+            # Prefix the year so Feb 29 parses
+            parsed = datetime.strptime(f"2000 {text}", f"%Y {fmt}")
+        except ValueError:
+            continue
+        # Seasons run Aug-May: July onwards belongs to the first year
+        year = start_year if parsed.month >= 7 else end_year
+        try:
+            return parsed.replace(year=year, tzinfo=timezone.utc)
+        except ValueError:
+            return None
+    return None
+
 
 def calculate_match_points(home_goals, away_goals):
     """

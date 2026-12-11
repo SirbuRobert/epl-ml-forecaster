@@ -5,6 +5,11 @@ import os
 from django.conf import settings
 from api.models import Match, Team
 
+
+class InsufficientDataError(Exception):
+    """Not enough finished matches to build the rolling features."""
+
+
 class FootballPredictor:
     def __init__(self):
         """Initialize the predictor by loading the robust serialized AI model."""
@@ -16,33 +21,45 @@ class FootballPredictor:
             print(f"❌ Error loading ML model: {e}")
             self.model = None
 
-        # Team strength tier mapping for feature engineering
-        self.team_tiers = self._get_tier_mapping()
+    @staticmethod
+    def season_start(match_date):
+        """Return the 1 July that opens the season containing match_date."""
+        year = match_date.year if match_date.month >= 7 else match_date.year - 1
+        return match_date.replace(year=year, month=7, day=1, hour=0, minute=0, second=0, microsecond=0)
 
-    def _get_tier_mapping(self):
-        """Retrieve dynamic or static tier mappings based on team performance."""
-        current_standings = [
-            "Arsenal", "Manchester City", "Aston Villa", "Manchester United", # Tier 1
-            "Chelsea", "Liverpool", "Brentford", # Tier 2
-            "Everton", "Bournemouth", "Newcastle United", "Sunderland", "Fulham", "Crystal Palace", "Brighton & Hove Albion", # Tier 3
-            "Leeds United", "Tottenham Hotspur", "Nottingham Forest", "West Ham United", "Burnley", "Wolverhampton Wanderers" # Tier 4
-        ]
-        tier_map = {}
-        for rank, name in enumerate(current_standings):
-            pos = rank + 1
-            if pos <= 4: tier = 1
-            elif pos <= 7: tier = 2
-            elif pos <= 14: tier = 3
-            else: tier = 4
-            tier_map[name] = tier
-        return tier_map
+    @staticmethod
+    def tier_for_position(pos):
+        if pos <= 4: return 1
+        if pos <= 7: return 2
+        if pos <= 14: return 3
+        return 4
 
-    def get_tier(self, team_name):
-        """Find the corresponding tier for a given team name."""
-        for key, tier in self.team_tiers.items():
-            if key in team_name or team_name in key:
-                return tier
-        return 3  # Fallback to default tier
+    def get_tiers(self, match_date):
+        """
+        Map team_id -> tier from the league table as it stood before match_date
+        (current season so far, or last season's final table before the first match).
+        """
+        start = self.season_start(match_date)
+        matches = Match.objects.filter(status='FT', date__gte=start, date__lt=match_date)
+        if not matches.exists():
+            prev_start = start.replace(year=start.year - 1)
+            matches = Match.objects.filter(status='FT', date__gte=prev_start, date__lt=start)
+
+        table = {}
+        for m in matches.only('home_team_id', 'away_team_id', 'home_score', 'away_score'):
+            for team_id, gf, ga in ((m.home_team_id, m.home_score, m.away_score),
+                                    (m.away_team_id, m.away_score, m.home_score)):
+                row = table.setdefault(team_id, [0, 0, 0])  # points, goal difference, goals for
+                row[0] += 3 if gf > ga else (1 if gf == ga else 0)
+                row[1] += gf - ga
+                row[2] += gf
+
+        ranking = sorted(table, key=lambda t: table[t], reverse=True)
+        return {team_id: self.tier_for_position(pos) for pos, team_id in enumerate(ranking, start=1)}
+
+    def get_tier(self, tiers, team_id):
+        """Tier from the point-in-time table; teams absent from it (e.g. promoted) are mid-table."""
+        return tiers.get(team_id, 3)
 
     def get_recent_stats(self, team_id, match_date):
         """
@@ -102,16 +119,17 @@ class FootballPredictor:
         if not self.model:
             return None
 
-        # 1. Evaluate Team Strength Tiers
-        t_h = self.get_tier(home_team_obj.name)
-        t_a = self.get_tier(away_team_obj.name)
+        # 1. Evaluate Team Strength Tiers as of the match date
+        tiers = self.get_tiers(match_date)
+        t_h = self.get_tier(tiers, home_team_obj.id)
+        t_a = self.get_tier(tiers, away_team_obj.id)
 
         # 2. Compute Rolling Form Statistics
         stats_h = self.get_recent_stats(home_team_obj.id, match_date)
         stats_a = self.get_recent_stats(away_team_obj.id, match_date)
 
         if stats_h is None or stats_a is None:
-            return {"error": "Insufficient historical data for feature extraction"}
+            raise InsufficientDataError("Insufficient historical data for feature extraction")
 
         # 3. Construct Feature Vector DataFrame
         input_data = pd.DataFrame({

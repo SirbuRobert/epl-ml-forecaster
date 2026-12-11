@@ -1,8 +1,8 @@
 import os
 import django
 import sys
-from datetime import datetime
 import re
+import logging
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(BASE_DIR)
@@ -13,17 +13,40 @@ django.setup()
 
 from api.models import Team, Match
 from scraper.fotmob.scraper import FotMobScraper
+from scraper.fotmob.utils.scraper_helpers import parse_match_date
+
+logger = logging.getLogger(__name__)
+
 
 def clean_stat(val):
-    """Normalize statistical string inputs to floating-point representation."""
+    """Normalize statistical string inputs to float; None when missing or unparseable."""
+    if val is None:
+        return None
     if isinstance(val, str):
-        val = val.replace('%', '')
+        val = val.replace('%', '').strip()
     try:
         return float(val)
-    except:
-        return 0.0
+    except (TypeError, ValueError):
+        logger.warning("Unparseable stat value %r", val)
+        return None
+
+
+def clean_int_stat(val):
+    num = clean_stat(val)
+    return None if num is None else int(num)
+
+
+def parse_score(score_raw, status):
+    """Return (home, away) goals only for finished matches; kick-off times like '15:00' are not scores."""
+    if status != 'FT' or not score_raw:
+        return None, None
+    parts = re.findall(r'\d+', str(score_raw))
+    if len(parts) < 2:
+        return None, None
+    return int(parts[0]), int(parts[1])
 
 def run():
+    logging.basicConfig(level=logging.INFO)
     season = "2025-2026"
     bot = FotMobScraper()
     
@@ -48,39 +71,44 @@ def run():
                     h_name = home_row.get('Team') or home_row.get('home')
                     a_name = away_row.get('Team') or away_row.get('away')
                     
-                    # Extract numeric score from string representations
-                    score_raw = str(home_row.get('Score') or home_row.get('score', '0-0'))
-                    parts = re.findall(r'\d+', score_raw)
-                    h_score = int(parts[0]) if len(parts) >= 1 else 0
-                    a_score = int(parts[1]) if len(parts) >= 2 else 0
+                    status = home_row.get('Status') or home_row.get('status')
+                    h_score, a_score = parse_score(home_row.get('Score') or home_row.get('score'), status)
 
                     # Parse unique match identifier from FotMob URL
                     m_url = home_row.get('url') or home_row.get('Url')
                     match_id = int(m_url.split('#')[-1]) if '#' in m_url else int(m_url.split('/')[-2])
 
-                    match_obj, created = Match.objects.update_or_create(
-                        fotmob_id=match_id,
-                        defaults={
-                            'date': datetime.now(),
-                            'home_team': Team.objects.get_or_create(name=h_name)[0],
-                            'away_team': Team.objects.get_or_create(name=a_name)[0],
-                            'home_score': h_score,
-                            'away_score': a_score,
-                            'home_xg': clean_stat(home_row.get('Expected goals (xG)', 0)),
-                            'away_xg': clean_stat(away_row.get('Expected goals (xG)', 0)),
-                            'home_possession': clean_stat(home_row.get('Ball possession', 50)),
-                            'away_possession': clean_stat(away_row.get('Ball possession', 50)),
-                            'home_shots': int(clean_stat(home_row.get('Total shots', 0))),
-                            'away_shots': int(clean_stat(away_row.get('Total shots', 0))),
-                            'home_shots_on_target': int(clean_stat(home_row.get('Shots on target', 0))),
-                            'away_shots_on_target': int(clean_stat(away_row.get('Shots on target', 0))),
-                            'status': home_row.get('Status') or home_row.get('status', 'FT')
-                        }
-                    )
+                    match_date = parse_match_date(home_row.get('Date'), season)
+                    if match_date is None and not Match.objects.filter(fotmob_id=match_id).exists():
+                        print(f"Skipping {h_name} vs {a_name}: unparseable date {home_row.get('Date')!r}")
+                        continue
+
+                    defaults = {
+                        'home_team': Team.objects.get_or_create(name=h_name)[0],
+                        'away_team': Team.objects.get_or_create(name=a_name)[0],
+                        'home_score': h_score,
+                        'away_score': a_score,
+                        'home_xg': clean_stat(home_row.get('Expected goals (xG)')),
+                        'away_xg': clean_stat(away_row.get('Expected goals (xG)')),
+                        'home_possession': clean_stat(home_row.get('Ball possession')),
+                        'away_possession': clean_stat(away_row.get('Ball possession')),
+                        'home_shots': clean_int_stat(home_row.get('Total shots')),
+                        'away_shots': clean_int_stat(away_row.get('Total shots')),
+                        'home_shots_on_target': clean_int_stat(home_row.get('Shots on target')),
+                        'away_shots_on_target': clean_int_stat(away_row.get('Shots on target')),
+                        'status': status
+                    }
+                    # Keep the stored date when the scrape has none
+                    if match_date is not None:
+                        defaults['date'] = match_date
+
+                    match_obj, created = Match.objects.update_or_create(fotmob_id=match_id, defaults=defaults)
+                    if status == 'FT' and match_obj.home_xg is None:
+                        logger.warning("Missing stats for finished match %s vs %s (%s)", h_name, a_name, m_url)
                     print(f"[{'Created' if created else 'Updated'}] {h_name} {h_score}-{a_score} {a_name}")
 
-                except Exception as e:
-                    print(f"Error processing match at index {i}: {e}")
+                except Exception:
+                    logger.exception("Error processing match at index %s", i)
 
     except Exception as e:
         print(f"General error: {e}")
