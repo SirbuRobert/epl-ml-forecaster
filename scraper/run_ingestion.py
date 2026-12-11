@@ -1,7 +1,6 @@
 import os
 import django
 import sys
-from datetime import datetime
 import re
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -13,6 +12,7 @@ django.setup()
 
 from api.models import Team, Match
 from scraper.fotmob.scraper import FotMobScraper
+from scraper.fotmob.utils.scraper_helpers import parse_match_date
 
 def clean_stat(val):
     """Normalize statistical string inputs to floating-point representation."""
@@ -58,25 +58,31 @@ def run():
                     m_url = home_row.get('url') or home_row.get('Url')
                     match_id = int(m_url.split('#')[-1]) if '#' in m_url else int(m_url.split('/')[-2])
 
-                    match_obj, created = Match.objects.update_or_create(
-                        fotmob_id=match_id,
-                        defaults={
-                            'date': datetime.now(),
-                            'home_team': Team.objects.get_or_create(name=h_name)[0],
-                            'away_team': Team.objects.get_or_create(name=a_name)[0],
-                            'home_score': h_score,
-                            'away_score': a_score,
-                            'home_xg': clean_stat(home_row.get('Expected goals (xG)', 0)),
-                            'away_xg': clean_stat(away_row.get('Expected goals (xG)', 0)),
-                            'home_possession': clean_stat(home_row.get('Ball possession', 50)),
-                            'away_possession': clean_stat(away_row.get('Ball possession', 50)),
-                            'home_shots': int(clean_stat(home_row.get('Total shots', 0))),
-                            'away_shots': int(clean_stat(away_row.get('Total shots', 0))),
-                            'home_shots_on_target': int(clean_stat(home_row.get('Shots on target', 0))),
-                            'away_shots_on_target': int(clean_stat(away_row.get('Shots on target', 0))),
-                            'status': home_row.get('Status') or home_row.get('status', 'FT')
-                        }
-                    )
+                    match_date = parse_match_date(home_row.get('Date'), season)
+                    if match_date is None and not Match.objects.filter(fotmob_id=match_id).exists():
+                        print(f"Skipping {h_name} vs {a_name}: unparseable date {home_row.get('Date')!r}")
+                        continue
+
+                    defaults = {
+                        'home_team': Team.objects.get_or_create(name=h_name)[0],
+                        'away_team': Team.objects.get_or_create(name=a_name)[0],
+                        'home_score': h_score,
+                        'away_score': a_score,
+                        'home_xg': clean_stat(home_row.get('Expected goals (xG)', 0)),
+                        'away_xg': clean_stat(away_row.get('Expected goals (xG)', 0)),
+                        'home_possession': clean_stat(home_row.get('Ball possession', 50)),
+                        'away_possession': clean_stat(away_row.get('Ball possession', 50)),
+                        'home_shots': int(clean_stat(home_row.get('Total shots', 0))),
+                        'away_shots': int(clean_stat(away_row.get('Total shots', 0))),
+                        'home_shots_on_target': int(clean_stat(home_row.get('Shots on target', 0))),
+                        'away_shots_on_target': int(clean_stat(away_row.get('Shots on target', 0))),
+                        'status': home_row.get('Status') or home_row.get('status', 'FT')
+                    }
+                    # Keep the stored date when the scrape has none
+                    if match_date is not None:
+                        defaults['date'] = match_date
+
+                    match_obj, created = Match.objects.update_or_create(fotmob_id=match_id, defaults=defaults)
                     print(f"[{'Created' if created else 'Updated'}] {h_name} {h_score}-{a_score} {a_name}")
 
                 except Exception as e:
